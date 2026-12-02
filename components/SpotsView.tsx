@@ -1,12 +1,16 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useMemo, useState } from "react";
 import type { Restaurant } from "@/lib/types";
-import { useNow } from "@/lib/useNow";
+import { useMinuteNow } from "@/lib/useNow";
 import { getNextReleaseMs, parseReleaseTime } from "@/lib/time";
 import { SpotCard } from "./SpotCard";
-import { MapView } from "./MapView";
 import { MicroLabel } from "./ui";
+
+const MapView = dynamic(() =>
+  import("./MapView").then((mod) => mod.MapView)
+);
 
 type SortKey = "difficulty" | "soonest" | "az";
 type ViewMode = "list" | "map";
@@ -23,7 +27,7 @@ export function SpotsView({
   isStarred: (id: string) => boolean;
   toggle: (id: string) => void;
 }) {
-  const now = useNow();
+  const now = useMinuteNow();
   const [search, setSearch] = useState("");
   const [neighborhood, setNeighborhood] = useState("all");
   const [cuisine, setCuisine] = useState("all");

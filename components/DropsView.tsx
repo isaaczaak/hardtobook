@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { Restaurant } from "@/lib/types";
-import { useNow } from "@/lib/useNow";
+import { useMinuteNow } from "@/lib/useNow";
 import { useNotifications } from "@/lib/useNotifications";
 import {
   computeUpcomingDrops,
@@ -10,7 +10,7 @@ import {
   formatEtDayAbsolute,
   type UpcomingDrop,
 } from "@/lib/time";
-import { Countdown } from "./Countdown";
+import { LiveCountdown } from "./Countdown";
 import { StarButton } from "./StarButton";
 import { PlatformChip, MicroLabel, BookLink } from "./ui";
 
@@ -41,31 +41,31 @@ export function DropsView({
   toggle: (id: string) => void;
   watchlistIds: string[];
 }) {
-  const now = useNow();
+  const nowMinute = useMinuteNow();
   const [filter, setFilter] = useState<"all" | "watchlist">("all");
   const notifications = useNotifications();
 
   const allDrops = useMemo<UpcomingDrop[]>(() => {
-    if (now == null) return [];
-    return computeUpcomingDrops(restaurants, now);
-  }, [restaurants, now]);
+    if (nowMinute == null) return [];
+    return computeUpcomingDrops(restaurants, nowMinute);
+  }, [restaurants, nowMinute]);
 
   const drops = useMemo(() => {
     if (filter === "watchlist") {
-      return allDrops.filter((d) => watchlistIds.includes(d.restaurant.id));
+      return allDrops.filter((d) => isStarred(d.restaurant.id));
     }
     return allDrops;
-  }, [allDrops, filter, watchlistIds]);
+  }, [allDrops, filter, isStarred]);
 
-  // Fire 10-minute notifications for starred drops on every tick.
+  // Fire 10-minute notifications for starred drops once per minute boundary.
   const starredDrops = useMemo(
-    () => allDrops.filter((d) => watchlistIds.includes(d.restaurant.id)),
-    [allDrops, watchlistIds]
+    () => allDrops.filter((d) => isStarred(d.restaurant.id)),
+    [allDrops, isStarred]
   );
   useEffect(() => {
-    if (now == null) return;
+    if (nowMinute == null) return;
     notifications.check(starredDrops);
-  }, [now, starredDrops, notifications]);
+  }, [nowMinute, starredDrops, notifications]);
 
   // Partition: live (dropped within last 5 min), then upcoming.
   const live = drops.filter((d) => d.msUntil <= 0 && d.msUntil > -LIVE_WINDOW_MS);
@@ -74,7 +74,7 @@ export function DropsView({
   const queue = upcoming.slice(1);
 
   // Pre-mount placeholder.
-  if (now == null) {
+  if (nowMinute == null) {
     return (
       <section aria-label="Drops" className="py-16 text-center">
         <MicroLabel>Computing drops…</MicroLabel>
@@ -105,7 +105,7 @@ export function DropsView({
           ))}
 
           {hero && (
-            <Hero drop={hero} starred={isStarred(hero.restaurant.id)} onToggle={toggle} now={now} />
+            <Hero drop={hero} starred={isStarred(hero.restaurant.id)} onToggle={toggle} now={nowMinute} />
           )}
 
           {queue.length > 0 && (
@@ -118,7 +118,7 @@ export function DropsView({
                     drop={d}
                     starred={isStarred(d.restaurant.id)}
                     onToggle={toggle}
-                    now={now}
+                    now={nowMinute}
                   />
                 ))}
               </ul>
@@ -217,7 +217,7 @@ function Hero({
       </div>
 
       <div className="mt-6">
-        <Countdown msUntil={drop.msUntil} size="hero" />
+        <LiveCountdown targetMs={drop.dropAtMs} size="hero" />
       </div>
 
       <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -302,7 +302,7 @@ function QueueRow({
       </div>
 
       <div className="text-right shrink-0">
-        <Countdown msUntil={drop.msUntil} className="text-emerald-400" />
+        <LiveCountdown targetMs={drop.dropAtMs} className="text-emerald-400" />
         {r.platformUrl && (
           <a
             href={r.platformUrl}

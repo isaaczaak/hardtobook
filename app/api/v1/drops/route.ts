@@ -18,8 +18,8 @@ const HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type",
-  // Time-sensitive: do not cache.
-  "Cache-Control": "no-store",
+  // Short edge cache collapses bursts while keeping countdowns within seconds.
+  "Cache-Control": "public, s-maxage=5, stale-while-revalidate=5",
 };
 
 export function OPTIONS(): NextResponse {

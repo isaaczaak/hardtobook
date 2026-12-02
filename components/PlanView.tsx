@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import type { Restaurant } from "@/lib/types";
-import { useNow } from "@/lib/useNow";
+import { useMinuteNow } from "@/lib/useNow";
 import {
   addDaysToInput,
   computePlan,
@@ -45,7 +45,7 @@ export function PlanView({
   isStarred: (id: string) => boolean;
   toggle: (id: string) => void;
 }) {
-  const now = useNow();
+  const now = useMinuteNow();
   // Default target: 30 days out. Computed lazily; falls back before mount.
   const [date, setDate] = useState<string>("");
 

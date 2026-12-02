@@ -13,6 +13,18 @@ const MODES: { key: Mode; label: string }[] = [
   { key: "spots", label: "Spots" },
 ];
 
+function EtClock() {
+  const now = useNow();
+  return (
+    <div
+      className="font-mono tabular-nums text-lg sm:text-xl text-paper"
+      aria-label="Current New York time"
+    >
+      {now == null ? "--:--:--" : formatEtClock(now)}
+    </div>
+  );
+}
+
 export function Header({
   mode,
   onModeChange,
@@ -20,8 +32,6 @@ export function Header({
   mode: Mode;
   onModeChange: (mode: Mode) => void;
 }) {
-  const now = useNow();
-
   return (
     <header className="border-b border-stone-800">
       <div className="mx-auto max-w-6xl px-4 pt-6 pb-3">
@@ -42,12 +52,7 @@ export function Header({
             <div className="text-[10px] uppercase tracking-micro text-stone-500">
               NYC · ET
             </div>
-            <div
-              className="font-mono tabular-nums text-lg sm:text-xl text-paper"
-              aria-label="Current New York time"
-            >
-              {now == null ? "--:--:--" : formatEtClock(now)}
-            </div>
+            <EtClock />
           </div>
         </div>
       </div>

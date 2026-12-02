@@ -1,6 +1,7 @@
 "use client";
 
 import { formatCountdown } from "@/lib/time";
+import { useNow } from "@/lib/useNow";
 
 /**
  * Renders a live countdown for `msUntil` ms. When `now` (and therefore msUntil)
@@ -38,4 +39,20 @@ export function Countdown({
       {formatCountdown(msUntil)}
     </span>
   );
+}
+
+/** Leaf 1-second countdown tied to a target epoch ms so parent views stay idle between minutes. */
+export function LiveCountdown({
+  targetMs,
+  size = "sm",
+  className = "",
+}: {
+  targetMs: number | null;
+  size?: "sm" | "hero";
+  className?: string;
+}) {
+  const now = useNow();
+  const msUntil =
+    now == null || targetMs == null ? null : Math.max(0, targetMs - now);
+  return <Countdown msUntil={msUntil} size={size} className={className} />;
 }

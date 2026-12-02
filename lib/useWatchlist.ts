@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 const STORAGE_KEY = "htb:watchlist";
 
@@ -68,7 +68,8 @@ export function useWatchlist() {
     [persist]
   );
 
-  const isStarred = useCallback((id: string) => ids.includes(id), [ids]);
+  const idSet = useMemo(() => new Set(ids), [ids]);
+  const isStarred = useCallback((id: string) => idSet.has(id), [idSet]);
 
   return { ids, isStarred, toggle, hydrated };
 }

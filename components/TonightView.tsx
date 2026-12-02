@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import type { Restaurant } from "@/lib/types";
-import { useNow } from "@/lib/useNow";
+import { useMinuteNow } from "@/lib/useNow";
 import {
   computeWalkInStatus,
   type WalkInStatus,
@@ -33,7 +33,7 @@ export function TonightView({
   isStarred: (id: string) => boolean;
   toggle: (id: string) => void;
 }) {
-  const now = useNow();
+  const now = useMinuteNow();
 
   const walkInPlays = useMemo(() => {
     if (now == null) return [];

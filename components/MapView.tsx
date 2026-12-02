@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { Restaurant } from "@/lib/types";
-import { useNow } from "@/lib/useNow";
+import { useMinuteNow, useNow } from "@/lib/useNow";
 import {
   getNextReleaseMs,
   parseReleaseTime,
@@ -139,12 +139,20 @@ export function MapView({
   isStarred: (id: string) => boolean;
   toggle: (id: string) => void;
 }) {
-  const now = useNow();
+  const nowMinute = useMinuteNow();
   // Single active spot. Hover (desktop), focus (keyboard), or tap (touch) opens
   // it; a short close delay bridges the gap between the dot and the flyout so
   // you can move onto the flyout to click the Book link without it vanishing.
   const [activeId, setActiveId] = useState<string | null>(null);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (hideTimer.current) {
+        clearTimeout(hideTimer.current);
+      }
+    };
+  }, []);
 
   const cancelHide = () => {
     if (hideTimer.current) {
@@ -165,6 +173,14 @@ export function MapView({
     () => projectRestaurants(restaurants),
     [restaurants]
   );
+
+  const dropInfoById = useMemo(() => {
+    const map = new Map<string, DropInfo>();
+    for (const d of dots) {
+      map.set(d.r.id, getDropInfo(d.r, nowMinute));
+    }
+    return map;
+  }, [dots, nowMinute]);
 
   const shown = dots.find((d) => d.r.id === activeId) ?? null;
 
@@ -234,8 +250,8 @@ export function MapView({
         {/* Dots */}
         {dots.map((d) => {
           const starred = isStarred(d.r.id);
-          const info = getDropInfo(d.r, now);
-          const live = info.live;
+          const info = dropInfoById.get(d.r.id);
+          const live = info?.live ?? false;
           const isShown = d.r.id === activeId;
           const fill = live
             ? "fill-rose"
@@ -301,7 +317,7 @@ export function MapView({
           dot={shown}
           width={width}
           height={height}
-          now={now}
+          info={dropInfoById.get(shown.r.id) ?? getDropInfo(shown.r, nowMinute)}
           starred={isStarred(shown.r.id)}
           onToggleStar={toggle}
           onPointerKeep={() => cancelHide()}
@@ -316,11 +332,17 @@ export function MapView({
   );
 }
 
+function FlyoutCountdown({ dropAtMs }: { dropAtMs: number | null }) {
+  const now = useNow();
+  if (now == null || dropAtMs == null) return <>--:--:--</>;
+  return <>{formatCountdown(Math.max(0, dropAtMs - now))}</>;
+}
+
 function MapFlyout({
   dot,
   width,
   height,
-  now,
+  info,
   starred,
   onToggleStar,
   onPointerKeep,
@@ -330,7 +352,7 @@ function MapFlyout({
   dot: Projected;
   width: number;
   height: number;
-  now: number | null;
+  info: DropInfo;
   starred: boolean;
   onToggleStar: (id: string) => void;
   onPointerKeep: () => void;
@@ -338,7 +360,6 @@ function MapFlyout({
   onClose: () => void;
 }) {
   const r = dot.r;
-  const info = getDropInfo(r, now);
 
   const leftPct = (dot.x / width) * 100;
   const topPct = (dot.y / height) * 100;
@@ -377,9 +398,9 @@ function MapFlyout({
       >
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <h3 className="truncate text-sm font-semibold leading-tight text-paper">
+            <h2 className="truncate text-sm font-semibold leading-tight text-paper">
               {r.name}
-            </h3>
+            </h2>
             <p className="mt-0.5 truncate text-[11px] text-stone-500">
               {r.neighborhood} · {r.cuisine}
             </p>
@@ -407,7 +428,7 @@ function MapFlyout({
             <>
               <MicroLabel className="block">Drops in</MicroLabel>
               <p className="mt-0.5 font-mono text-base tabular-nums text-paper">
-                {info.ms != null ? formatCountdown(info.ms) : "--:--:--"}
+                <FlyoutCountdown dropAtMs={info.dropAtMs} />
               </p>
             </>
           ) : (
@@ -472,7 +493,13 @@ function MapFlyout({
  * are pre-projected in lib/mapGeometry with the same transform as the dots. A
  * very faint dotted grid keeps the departures-board "instrument" texture.
  */
-function MapBackground({ width, height }: { width: number; height: number }) {
+const MapBackground = memo(function MapBackground({
+  width,
+  height,
+}: {
+  width: number;
+  height: number;
+}) {
   const step = 80;
   const lines: React.ReactNode[] = [];
   for (let x = step; x < width; x += step) {
@@ -518,4 +545,4 @@ function MapBackground({ width, height }: { width: number; height: number }) {
       ))}
     </g>
   );
-}
+});

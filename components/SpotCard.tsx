@@ -1,13 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { Restaurant } from "@/lib/types";
-import { useNow } from "@/lib/useNow";
+import { useMinuteNow } from "@/lib/useNow";
 import {
   getNextReleaseMs,
   parseReleaseTime,
 } from "@/lib/time";
-import { Countdown } from "./Countdown";
+import { LiveCountdown } from "./Countdown";
 import { DifficultyMeter } from "./DifficultyMeter";
 import { StarButton } from "./StarButton";
 import { PlatformChip, MicroLabel, BookLink } from "./ui";
@@ -25,30 +25,35 @@ export function SpotCard({
   onToggle: (id: string) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const now = useNow();
+  const nowMinute = useMinuteNow();
 
-  // Live countdown to this spot's next drop (null if no schedule / pre-mount).
-  let msUntil: number | null = null;
-  if (now != null && restaurant.releaseSchedule !== "none") {
+  // Compute the next drop target instant once per minute; LiveCountdown ticks every 1s.
+  const dropAtMs = useMemo<number | null>(() => {
+    if (nowMinute == null || restaurant.releaseSchedule === "none") return null;
     const release = parseReleaseTime(restaurant.releaseTime);
-    if (release) {
-      msUntil = getNextReleaseMs(
-        release,
-        restaurant.releaseSchedule,
-        restaurant.releaseDay,
-        now
-      );
-    }
-  }
+    if (!release) return null;
+    const msUntil = getNextReleaseMs(
+      release,
+      restaurant.releaseSchedule,
+      restaurant.releaseDay,
+      nowMinute
+    );
+    return msUntil == null ? null : nowMinute + msUntil;
+  }, [
+    nowMinute,
+    restaurant.releaseSchedule,
+    restaurant.releaseTime,
+    restaurant.releaseDay,
+  ]);
 
   return (
     <article className="border border-stone-800 p-4 flex flex-col">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <h3 className="text-sm font-semibold text-paper leading-tight">
+            <h2 className="text-sm font-semibold text-paper leading-tight">
               {restaurant.name}
-            </h3>
+            </h2>
             {restaurant.website && (
               <a
                 href={restaurant.website}
@@ -110,7 +115,7 @@ export function SpotCard({
           <div className="flex justify-between gap-2">
             <dt className="text-stone-500">Next drop</dt>
             <dd className="text-emerald-400">
-              <Countdown msUntil={msUntil} />
+              <LiveCountdown targetMs={dropAtMs} />
             </dd>
           </div>
         )}

@@ -4,32 +4,54 @@ import {
   createContext,
   useContext,
   useEffect,
-  useRef,
   useState,
 } from "react";
 
 /**
- * A single page-level 1-second tick. `now` is null until the component mounts,
- * which lets time-dependent UI render a stable placeholder on the server and
- * avoid hydration mismatches.
+ * Page-level 1-second tick (`useNow`) and 1-minute bucketed tick (`useMinuteNow`).
+ * Both are null until mount so time-dependent UI renders a stable placeholder on
+ * the server and avoids hydration mismatches. Schedule-level views subscribe to
+ * `useMinuteNow` so only leaf clock/countdown components re-render every second.
  */
 const NowContext = createContext<number | null>(null);
+const MinuteNowContext = createContext<number | null>(null);
+
+function toMinuteBucket(ms: number): number {
+  return Math.floor(ms / 60_000) * 60_000;
+}
 
 export function NowProvider({ children }: { children: React.ReactNode }) {
   const [now, setNow] = useState<number | null>(null);
-  const listeners = useRef(false);
+  const [minuteNow, setMinuteNow] = useState<number | null>(null);
 
   useEffect(() => {
-    setNow(Date.now());
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    listeners.current = true;
+    const initial = Date.now();
+    setNow(initial);
+    setMinuteNow(toMinuteBucket(initial));
+
+    const id = setInterval(() => {
+      const current = Date.now();
+      setNow(current);
+      const bucket = toMinuteBucket(current);
+      setMinuteNow((prev) => (prev === bucket ? prev : bucket));
+    }, 1000);
+
     return () => clearInterval(id);
   }, []);
 
-  return <NowContext.Provider value={now}>{children}</NowContext.Provider>;
+  return (
+    <MinuteNowContext.Provider value={minuteNow}>
+      <NowContext.Provider value={now}>{children}</NowContext.Provider>
+    </MinuteNowContext.Provider>
+  );
 }
 
-/** Returns the shared `now` epoch ms, or null before mount. */
+/** Returns the shared 1-second `now` epoch ms, or null before mount. */
 export function useNow(): number | null {
   return useContext(NowContext);
+}
+
+/** Returns the shared 1-minute bucketed `now` epoch ms, or null before mount. */
+export function useMinuteNow(): number | null {
+  return useContext(MinuteNowContext);
 }

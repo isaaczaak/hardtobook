@@ -19,9 +19,35 @@ const DAYS = [
   "saturday",
 ];
 
+const DAY_INDEX: Record<string, number> = {
+  sunday: 0,
+  monday: 1,
+  tuesday: 2,
+  wednesday: 3,
+  thursday: 4,
+  friday: 5,
+  saturday: 6,
+};
+
 const MS_PER_SECOND = 1000;
 const MS_PER_MINUTE = 60 * MS_PER_SECOND;
 const MS_PER_DAY = 24 * 60 * MS_PER_MINUTE;
+
+const MAX_ET_PARTS_CACHE = 256;
+const MAX_OFFSET_CACHE = 512;
+const MAX_PARSE_CACHE = 128;
+
+const etPartsCache = new Map<number, EtParts>();
+const etOffsetCache = new Map<string, number>();
+const releaseTimeCache = new Map<string, ParsedTime | null>();
+
+function setBounded<K, V>(cache: Map<K, V>, max: number, key: K, value: V): void {
+  if (cache.size >= max) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey !== undefined) cache.delete(oldestKey);
+  }
+  cache.set(key, value);
+}
 
 // Cached formatter — building these is comparatively expensive.
 const etPartsFormatter = new Intl.DateTimeFormat("en-US", {
@@ -49,28 +75,67 @@ export interface EtParts {
 
 /** Decompose an absolute instant into its wall-clock parts in NY time. */
 export function getEtParts(at: number | Date = Date.now()): EtParts {
+  if (typeof at === "number") {
+    const cached = etPartsCache.get(at);
+    if (cached) return cached;
+  }
+
   const parts = etPartsFormatter.formatToParts(
     typeof at === "number" ? new Date(at) : at
   );
-  const get = (type: string) =>
-    parts.find((p) => p.type === type)?.value ?? "0";
 
-  // Intl can render hour "24" at midnight under hour12:false — normalize.
-  let hour = parseInt(get("hour"), 10);
-  if (hour === 24) hour = 0;
+  let year = 0;
+  let month = 0;
+  let day = 0;
+  let hour = 0;
+  let minute = 0;
+  let second = 0;
+  let weekday = "";
 
-  const weekday = get("weekday").toLowerCase();
+  for (const part of parts) {
+    switch (part.type) {
+      case "year":
+        year = parseInt(part.value, 10);
+        break;
+      case "month":
+        month = parseInt(part.value, 10);
+        break;
+      case "day":
+        day = parseInt(part.value, 10);
+        break;
+      case "hour":
+        hour = parseInt(part.value, 10);
+        // Intl can render hour "24" at midnight under hour12:false — normalize.
+        if (hour === 24) hour = 0;
+        break;
+      case "minute":
+        minute = parseInt(part.value, 10);
+        break;
+      case "second":
+        second = parseInt(part.value, 10);
+        break;
+      case "weekday":
+        weekday = part.value.toLowerCase();
+        break;
+    }
+  }
 
-  return {
-    year: parseInt(get("year"), 10),
-    month: parseInt(get("month"), 10),
-    day: parseInt(get("day"), 10),
+  const result: EtParts = {
+    year,
+    month,
+    day,
     hour,
-    minute: parseInt(get("minute"), 10),
-    second: parseInt(get("second"), 10),
+    minute,
+    second,
     weekday,
-    weekdayIndex: DAYS.indexOf(weekday),
+    weekdayIndex: DAY_INDEX[weekday] ?? -1,
   };
+
+  if (typeof at === "number") {
+    setBounded(etPartsCache, MAX_ET_PARTS_CACHE, at, result);
+  }
+
+  return result;
 }
 
 export interface ParsedTime {
@@ -82,8 +147,14 @@ export interface ParsedTime {
 export function parseReleaseTime(releaseTime: string): ParsedTime | null {
   if (!releaseTime || releaseTime.toLowerCase() === "none") return null;
 
+  const cached = releaseTimeCache.get(releaseTime);
+  if (cached !== undefined) return cached;
+
   const match = releaseTime.match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i);
-  if (!match) return null;
+  if (!match) {
+    setBounded(releaseTimeCache, MAX_PARSE_CACHE, releaseTime, null);
+    return null;
+  }
 
   let hours = parseInt(match[1], 10);
   const minutes = parseInt(match[2], 10);
@@ -92,7 +163,9 @@ export function parseReleaseTime(releaseTime: string): ParsedTime | null {
   if (period === "PM" && hours !== 12) hours += 12;
   else if (period === "AM" && hours === 12) hours = 0;
 
-  return { hours, minutes };
+  const parsed = { hours, minutes };
+  setBounded(releaseTimeCache, MAX_PARSE_CACHE, releaseTime, parsed);
+  return parsed;
 }
 
 /** Parse a clock label like "5:00 PM" or "4:15 PM" into minutes-since-midnight. */
@@ -343,10 +416,17 @@ export function etDateTimeToMs(
 ): number {
   // First guess: treat the wall-clock as if it were UTC.
   const guess = Date.UTC(year, month - 1, day, hours, minutes, 0);
-  // See what NY thinks that instant is, and correct by the delta.
-  const p = getEtParts(guess);
-  const asRenderedUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, 0);
-  const offset = guess - asRenderedUtc; // = -(NY offset from UTC)
+  // NY DST shifts occur at 06:00/07:00 UTC, so for hours >= 8 the offset is
+  // constant across the rest of that YYYY-MM-DD calendar date.
+  const offsetKey = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}:${hours >= 8 ? "d" : hours}`;
+  let offset = etOffsetCache.get(offsetKey);
+  if (offset === undefined) {
+    // See what NY thinks that instant is, and correct by the delta.
+    const p = getEtParts(guess);
+    const asRenderedUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, 0);
+    offset = guess - asRenderedUtc; // = -(NY offset from UTC)
+    setBounded(etOffsetCache, MAX_OFFSET_CACHE, offsetKey, offset);
+  }
   return guess + offset;
 }
 

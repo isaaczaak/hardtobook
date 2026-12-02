@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import restaurantData from "@/data/restaurants.json";
 import type { Restaurant } from "@/lib/types";
@@ -7,10 +8,19 @@ import { NowProvider } from "@/lib/useNow";
 import { useWatchlist } from "@/lib/useWatchlist";
 import { Header, type Mode } from "@/components/Header";
 import { DropsView } from "@/components/DropsView";
-import { TonightView } from "@/components/TonightView";
-import { PlanView } from "@/components/PlanView";
-import { SpotsView } from "@/components/SpotsView";
-import { MapView } from "@/components/MapView";
+
+const TonightView = dynamic(() =>
+  import("@/components/TonightView").then((mod) => mod.TonightView)
+);
+const PlanView = dynamic(() =>
+  import("@/components/PlanView").then((mod) => mod.PlanView)
+);
+const SpotsView = dynamic(() =>
+  import("@/components/SpotsView").then((mod) => mod.SpotsView)
+);
+const MapView = dynamic(() =>
+  import("@/components/MapView").then((mod) => mod.MapView)
+);
 
 const restaurants = (restaurantData as { restaurants: Restaurant[] }).restaurants;
 

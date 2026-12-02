@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import restaurantData from "@/data/restaurants.json";
 import type { Restaurant } from "@/lib/types";
 import {
+  addDaysToInput,
   computePlan,
+  etDateTimeToMs,
   parseDateInput,
   todayInputValue,
   formatEtDayAbsolute,
@@ -10,16 +12,21 @@ import {
 } from "@/lib/time";
 
 // Plans are computed against an absolute `now` (a given release moment may
-// already be in the past), so this must run per request.
+// already be in the past), so this runs per request and caches at the CDN
+// until the next release transition or NY midnight.
 export const dynamic = "force-dynamic";
 
 const restaurants = restaurantData.restaurants as Restaurant[];
 
-const HEADERS: Record<string, string> = {
+const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type",
-  "Cache-Control": "no-store",
+};
+
+const ERROR_HEADERS: Record<string, string> = {
+  ...CORS_HEADERS,
+  "Cache-Control": "public, max-age=60, s-maxage=300",
 };
 
 // The API `action` enum is the frozen contract. The PLAN view's internal bucket
@@ -40,7 +47,7 @@ type PlanAction =
   | "invitation-only";
 
 export function OPTIONS(): NextResponse {
-  return new NextResponse(null, { status: 204, headers: HEADERS });
+  return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
 }
 
 function errorResponse(status: number, message: string): NextResponse {
@@ -54,7 +61,7 @@ function errorResponse(status: number, message: string): NextResponse {
       },
       error: message,
     },
-    { status, headers: HEADERS }
+    { status, headers: ERROR_HEADERS }
   );
 }
 
@@ -103,6 +110,16 @@ export function GET(request: NextRequest): NextResponse {
     );
   }
 
+  const tomorrowParsed = parseDateInput(addDaysToInput(today, 1))!;
+  const nextMidnightMs = etDateTimeToMs(
+    tomorrowParsed.year,
+    tomorrowParsed.month,
+    tomorrowParsed.day,
+    0,
+    0
+  );
+  let nextTransitionMs = nextMidnightMs;
+
   const plans = restaurants.map((r) => {
     const result = computePlan(r, parsed, now);
     const action = ACTION_BY_BUCKET[result.bucket];
@@ -122,6 +139,9 @@ export function GET(request: NextRequest): NextResponse {
 
     // Only mark-calendar plans carry an absolute book-at moment.
     if (action === "mark-calendar" && result.bookAtMs != null) {
+      if (result.bookAtMs < nextTransitionMs) {
+        nextTransitionMs = result.bookAtMs;
+      }
       const parsedClock = r.releaseTime;
       return {
         ...base,
@@ -133,6 +153,9 @@ export function GET(request: NextRequest): NextResponse {
 
     return base;
   });
+
+  const secondsUntilTransition = Math.floor((nextTransitionMs - now) / 1000);
+  const sMaxAge = Math.max(15, Math.min(3600, secondsUntilTransition));
 
   return NextResponse.json(
     {
@@ -146,6 +169,11 @@ export function GET(request: NextRequest): NextResponse {
       },
       plans,
     },
-    { headers: HEADERS }
+    {
+      headers: {
+        ...CORS_HEADERS,
+        "Cache-Control": `public, s-maxage=${sMaxAge}, max-age=15, stale-while-revalidate=30`,
+      },
+    }
   );
 }

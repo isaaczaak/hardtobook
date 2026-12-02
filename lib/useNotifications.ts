@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { UpcomingDrop } from "./time";
 
 type Support = "unsupported" | "default" | "granted" | "denied";
@@ -74,5 +74,8 @@ export function useNotifications() {
     [enabled, support]
   );
 
-  return { enabled, support, requestAndEnable, disable, check };
+  return useMemo(
+    () => ({ enabled, support, requestAndEnable, disable, check }),
+    [enabled, support, requestAndEnable, disable, check]
+  );
 }
